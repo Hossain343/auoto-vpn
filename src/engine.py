@@ -8,7 +8,7 @@ import win32con
 import win32gui
 import win32process
 import win32ui
-from PIL import Image
+from PIL import Image, ImageOps, ImageStat
 from winrt.windows.globalization import Language
 from winrt.windows.graphics.imaging import BitmapDecoder
 from winrt.windows.media.ocr import OcrEngine
@@ -82,8 +82,24 @@ def create_engine():
     raise RuntimeError('OCR انگلیسی ویندوز نصب نیست. در Settings > Time & language > Language & region، زبان English را با قابلیت OCR نصب کنید.')
 
 
+def prepare_image(image, limit):
+    """Improve contrast for both dark and light interfaces without altering the source."""
+    gray = ImageOps.grayscale(image)
+    if ImageStat.Stat(gray).mean[0] < 128:
+        gray = ImageOps.invert(gray)
+    gray = ImageOps.autocontrast(gray)
+    width, height = gray.size
+    scale = min(2.0, limit / max(width, height))
+    if scale > 1:
+        gray = gray.resize((max(1, int(width * scale)), max(1, int(height * scale))), Image.Resampling.LANCZOS)
+    elif scale < 1:
+        gray.thumbnail((limit, limit), Image.Resampling.LANCZOS)
+    return gray.convert('RGB')
+
+
 async def _recognize(image, engine):
     limit = OcrEngine.max_image_dimension
+    image = prepare_image(image, limit)
     if max(image.size) > limit:
         image = image.copy()
         image.thumbnail((limit, limit), Image.Resampling.LANCZOS)

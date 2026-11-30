@@ -32,8 +32,14 @@ jobs:
           REQUIRE_OCR: 1
         shell: pwsh
         run: |
-          $p = Start-Process -FilePath "dist/WindowReader.exe" -ArgumentList "--self-test" -Wait -PassThru
-          if ($p.ExitCode -ne 0) { throw "Packaged self-test failed: $($p.ExitCode)" }
+          $env:SELFTEST_LOG = "$pwd/selftest.log"
+          $env:SELFTEST_FIXTURES = "$pwd/tests/fixtures"
+          $p = Start-Process -FilePath "dist/WindowReader.exe" -ArgumentList "--self-test" -PassThru
+          $finished = $p.WaitForExit(60000)
+          if (-not $finished) { $p.Kill(); $p.WaitForExit() }
+          $details = if (Test-Path $env:SELFTEST_LOG) { (Get-Content $env:SELFTEST_LOG -Raw) -replace "`r?`n", ' | ' } else { 'No self-test log was created' }
+          if (-not $finished -or $p.ExitCode -ne 0) { Write-Output "::error title=Packaged self-test::$details"; throw "Packaged self-test failed or timed out: $($p.ExitCode)" }
+          Write-Output $details
       - uses: actions/upload-artifact@v4
         with:
           name: WindowReader-Windows
