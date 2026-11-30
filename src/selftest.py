@@ -23,6 +23,15 @@ def run():
             return
         raise
     log('engine created: ' + engine.recognizer_language.language_tag)
+    fixture_dir = os.environ.get('SELFTEST_FIXTURES')
+    if fixture_dir:
+        for name, expected in [('connected', State.CONNECTED), ('disconnected', State.DISCONNECTED), ('disconnecting', State.DISCONNECTING)]:
+            with Image.open(os.path.join(fixture_dir, name + '.png')) as image:
+                result = asyncio.run(_recognize(image, engine))
+                log(f'fixture {name}: {result!r}')
+                if classify(result) != expected:
+                    raise AssertionError(f'OCR for fixture {name}: {result!r}')
+        return
     font = ImageFont.truetype('arial.ttf', 64)
     for label, expected in [('Stop', State.CONNECTED), ('Connect', State.DISCONNECTED),
                             ('Connecting', State.CONNECTING), ('Disconnecting', State.DISCONNECTING)]:

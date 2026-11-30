@@ -33,6 +33,7 @@ jobs:
         shell: pwsh
         run: |
           $env:SELFTEST_LOG = "$pwd/selftest.log"
+          $env:SELFTEST_FIXTURES = "$pwd/tests/fixtures"
           $p = Start-Process -FilePath "dist/WindowReader.exe" -ArgumentList "--self-test" -PassThru
           $finished = $p.WaitForExit(60000)
           if (-not $finished) { $p.Kill(); $p.WaitForExit() }
