@@ -22,13 +22,15 @@ def run():
             print('English OCR unavailable; package imports tested.')
             return
         raise
-    log('engine created')
+    log('engine created: ' + engine.recognizer_language.language_tag)
     font = ImageFont.truetype('arial.ttf', 64)
     for label, expected in [('Stop', State.CONNECTED), ('Connect', State.DISCONNECTED),
                             ('Connecting', State.CONNECTING), ('Disconnecting', State.DISCONNECTING)]:
         log('testing ' + label)
         image = Image.new('RGB', (900, 180), '#001633')
-        ImageDraw.Draw(image).text((20, 25), label, fill='white', font=font)
+        draw = ImageDraw.Draw(image)
+        draw.text((20, 25), label, fill='white', font=font)
+        log(f'font={font.path!r} bbox={draw.textbbox((20, 25), label, font=font)} extrema={image.getextrema()}')
         result = asyncio.run(_recognize(image, engine))
         if classify(result) != expected:
             raise AssertionError(f'OCR for {label!r} returned {result!r}')
