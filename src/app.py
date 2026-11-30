@@ -139,7 +139,16 @@ def main():
 
 if __name__ == '__main__':
     if '--self-test' in sys.argv:
-        from selftest import run
-        run()
+        try:
+            from selftest import run
+            run()
+        except Exception:
+            import os
+            import traceback
+            path = os.environ.get('SELFTEST_LOG')
+            if path:
+                with open(path, 'a', encoding='utf-8') as file:
+                    traceback.print_exc(file=file)
+            sys.exit(1)
     else:
         main()
