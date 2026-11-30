@@ -19,6 +19,8 @@ jobs:
       - name: Install dependencies
         run: python -m pip install -r requirements.txt pyinstaller==6.17.0
       - name: Test source and OCR
+        env:
+          REQUIRE_OCR: 1
         run: |
           python -m compileall -q src
           python src/app.py --self-test
@@ -26,6 +28,8 @@ jobs:
       - name: Build Windows executable
         run: pyinstaller --noconfirm --clean --onefile --windowed --name WindowReader --collect-all winrt src/app.py
       - name: Smoke test packaged executable
+        env:
+          REQUIRE_OCR: 1
         shell: pwsh
         run: |
           $p = Start-Process -FilePath "dist/WindowReader.exe" -ArgumentList "--self-test" -Wait -PassThru

@@ -1,5 +1,6 @@
 """Checks imports and, when available, Windows OCR in a packaged build."""
 import asyncio
+import os
 from PIL import Image, ImageDraw, ImageFont
 from engine import _recognize, create_engine
 
@@ -12,7 +13,7 @@ def run():
     try:
         engine = create_engine()
     except RuntimeError as exc:
-        if 'OCR انگلیسی ویندوز نصب نیست' in str(exc):
+        if 'OCR انگلیسی ویندوز نصب نیست' in str(exc) and not os.environ.get('REQUIRE_OCR'):
             print('English OCR unavailable; package imports tested.')
             return
         raise
