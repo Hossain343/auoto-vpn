@@ -1,0 +1,40 @@
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
+from status import State, classify, target_windows
+
+
+class StatusTests(unittest.TestCase):
+    def test_screenshot_connected(self):
+        self.assertEqual(classify('Hotspot Shield VPN - Wifi Proxy\n01:36:59\nStop\nDownloaded, MB\nUploaded, MB\nVirtual Address\nHome'), State.CONNECTED)
+
+    def test_screenshot_disconnecting(self):
+        self.assertEqual(classify('Hotspot Shield VPN - Wifi Proxy\nDisconnecting\nHow was your connection?'), State.DISCONNECTING)
+
+    def test_screenshot_disconnected(self):
+        self.assertEqual(classify('Hotspot Shield VPN - Wifi Proxy\nConnect\nHow was your connection?'), State.DISCONNECTED)
+
+    def test_connecting_and_explicit_words(self):
+        for text, state in [('Connecting', State.CONNECTING), ('Connected', State.CONNECTED), ('Disconnected', State.DISCONNECTED), ('CONNECT', State.DISCONNECTED), ('STOP', State.CONNECTED)]:
+            with self.subTest(text=text):
+                self.assertEqual(classify(text), state)
+
+    def test_transition_wins_over_other_controls(self):
+        self.assertEqual(classify('Connecting\nStop'), State.CONNECTING)
+        self.assertEqual(classify('Disconnecting\nConnect'), State.DISCONNECTING)
+
+    def test_unknown_not_a_guess(self):
+        for text in ['', 'Home\nconnection failed', 'Connect\nStop', 'Connected\nDisconnected', 'Connecting\nDisconnecting', 'reconnect stopover']:
+            with self.subTest(text=text):
+                self.assertEqual(classify(text), State.UNKNOWN)
+
+    def test_window_matching(self):
+        items = [(1, 10, 'Hotspot Shield VPN - Wifi Proxy'), (2, 20, 'Hotspot Shield'), (3, 30, 'About Hotspot Shield - Browser'), (4, 40, 'My Hotspot Shield notes')]
+        self.assertEqual(target_windows(items), items[:2])
+        self.assertEqual(target_windows([]), [])
+
+
+if __name__ == '__main__':
+    unittest.main()

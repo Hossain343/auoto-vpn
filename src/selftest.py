@@ -1,15 +1,12 @@
-"""Checks imports and, when available, Windows OCR in a packaged build."""
+"""Check Windows OCR on synthetic versions of the VPN's status labels."""
 import asyncio
 import os
 from PIL import Image, ImageDraw, ImageFont
 from engine import _recognize, create_engine
+from status import State, classify
 
 
 def run():
-    image = Image.new('RGB', (900, 180), 'white')
-    draw = ImageDraw.Draw(image)
-    font = ImageFont.truetype('arial.ttf', 64)
-    draw.text((20, 25), 'HELLO WORLD', fill='black', font=font)
     try:
         engine = create_engine()
     except RuntimeError as exc:
@@ -17,7 +14,12 @@ def run():
             print('English OCR unavailable; package imports tested.')
             return
         raise
-    result = asyncio.run(_recognize(image, engine))
-    if 'HELLO' not in result.upper() or 'WORLD' not in result.upper():
-        raise AssertionError(f'OCR did not recognize the test image: {result!r}')
-    print('Windows OCR self-test passed:', result)
+    font = ImageFont.truetype('arial.ttf', 64)
+    for label, expected in [('Stop', State.CONNECTED), ('Connect', State.DISCONNECTED),
+                            ('Connecting', State.CONNECTING), ('Disconnecting', State.DISCONNECTING)]:
+        image = Image.new('RGB', (900, 180), '#001633')
+        ImageDraw.Draw(image).text((20, 25), label, fill='white', font=font)
+        result = asyncio.run(_recognize(image, engine))
+        if classify(result) != expected:
+            raise AssertionError(f'OCR for {label!r} returned {result!r}')
+        print('OCR test passed:', result)
