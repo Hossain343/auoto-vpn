@@ -48,3 +48,20 @@ class ScanTests(unittest.TestCase):
             self.assertEqual(state, State.UNKNOWN)
             self.assertIn('OCR failed', detail)
             self.assertIsNone(target)
+
+    def test_screenshot_through_ocr_and_click_decision(self):
+        from PIL import Image
+        from status import State
+        image = Image.new('RGB', (1134, 744), '#001633')
+        with Image.open(Path(__file__).parent / 'fixtures' / 'disconnected-new.png') as crop:
+            image.paste(crop, (461, 241))
+        item = (42, 10, 'Hotspot Shield VPN - Wifi Proxy')
+        with patch.object(self.app_module, 'windows', return_value=[item]), \
+             patch.object(self.app_module, 'capture_window_snapshot', return_value=(image, (0, 0, 1134, 744))), \
+             patch.object(self.app_module, 'click_connect') as click:
+            state, detail, target = self.app.scan_and_act(3, False)
+            self.assertEqual(state, State.DISCONNECTED)
+            click.assert_called_once()
+            point = click.call_args.args[2]
+            self.assertLess((point[0] - 568)**2 + (point[1] - 356)**2, 55**2, point)
+            self.assertIsNotNone(target)
