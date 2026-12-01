@@ -25,6 +25,9 @@ jobs:
           python -m compileall -q src
           python src/app.py --self-test
           python -m unittest discover -s tests -v
+      - name: Verify capture of covered window
+        continue-on-error: true
+        run: python tests/verify_background_capture.py
       - name: Build Windows executable
         run: pyinstaller --noconfirm --clean --onefile --windowed --name WindowReader --collect-all winrt src/app.py
       - name: Smoke test packaged executable

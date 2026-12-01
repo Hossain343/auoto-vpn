@@ -14,6 +14,11 @@ class State(Enum):
 def classify(text):
     # Word boundaries prevent Connect from matching Connecting or Connection.
     text = text.casefold()
+    # OCR can split transition words across spaces or hyphens. Only join
+    # inside the transition word, never across lines or across unrelated words.
+    for word in ('disconnecting', 'connecting'):
+        spaced = r'[ \t.-]*'.join(map(re.escape, word))
+        text = re.sub(r'(?<![a-z])' + spaced + r'(?![a-z])', word, text)
     def has(word):
         return re.search(r'(?<![a-z])' + word + r'(?![a-z])', text) is not None
 
