@@ -14,17 +14,21 @@ from engine import click_connect, window_rect
 with tempfile.TemporaryDirectory() as temp:
     out = os.path.join(temp, 'events.txt')
     target = subprocess.Popen([sys.executable, '-c', '''
-import sys, time, tkinter as tk
-root = tk.Tk()
-root.title('Click Test Target 8dcb')
-root.geometry('400x300+100+100')
-root.configure(background='#174bb9')
-def record(event):
-    with open(sys.argv[1], 'a') as file:
-        file.write(str(event.type) + ' ' + str(time.monotonic()) + '\\n')
-root.bind('<ButtonPress-1>', record)
-root.bind('<ButtonRelease-1>', record)
-root.mainloop()
+import sys, time, win32api, win32con, win32gui
+
+def handler(hwnd, msg, wp, lp):
+    if msg in (win32con.WM_LBUTTONDOWN, win32con.WM_LBUTTONUP):
+        with open(sys.argv[1], 'a') as file:
+            file.write(str(msg) + ' ' + str(time.monotonic()) + "\\n")
+    return win32gui.DefWindowProc(hwnd, msg, wp, lp)
+wc = win32gui.WNDCLASS()
+wc.hInstance = win32api.GetModuleHandle(None)
+wc.lpszClassName = 'ClickTestTarget8dcb'
+wc.lpfnWndProc = handler
+win32gui.RegisterClass(wc)
+hwnd = win32gui.CreateWindow(wc.lpszClassName, 'Click Test Target 8dcb', win32con.WS_OVERLAPPEDWINDOW | win32con.WS_VISIBLE, 100, 100, 400, 300, 0, 0, wc.hInstance, None)
+win32gui.UpdateWindow(hwnd)
+win32gui.PumpMessages()
 ''', out])
     cover = None
     try:
@@ -54,7 +58,7 @@ root.mainloop()
             raise AssertionError(f'Expected down and up: {lines}')
         first, second = [line.split() for line in lines]
         duration = float(second[1]) - float(first[1])
-        if first[0] != '4' or second[0] != '5' or not .20 <= duration <= 2:
+        if first[0] != '513' or second[0] != '514' or not .20 <= duration <= 2:
             raise AssertionError(f'Wrong events or hold time: {lines}')
         if foreground and win32gui.GetForegroundWindow() != foreground:
             raise AssertionError('Click activated target window')
