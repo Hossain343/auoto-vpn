@@ -158,27 +158,31 @@ class App:
         generation = self.generation
         restore_minimized = self.restore_minimized.get()
         def worker():
-            target = None
-            try:
-                state, detail, target = check_vpn(restore_minimized)
-                now = time.monotonic()
-                with self.lock:
-                    if self.active and generation == self.generation and retry_due(state, target, now, self.last_attempt):
-                        hwnd, pid, point, size, rect = target
-                        # Verify that the exact target is still the unique VPN window.
-                        matches = target_windows(windows())
-                        if len(matches) != 1 or matches[0][:2] != (hwnd, pid):
-                            raise RuntimeError('پنجرهٔ VPN تغییر کرده؛ کلیک لغو شد.')
-                        try:
-                            click_connect(hwnd, pid, point, size, rect)
-                        finally:
-                            # Even a failed attempt is throttled; never hammer the UI.
-                            self.last_attempt = time.monotonic()
-                        detail = 'تلاش برای اتصال انجام شد؛ در انتظار بررسی وضعیت.'
-            except Exception as exc:
-                state, detail, target = State.UNKNOWN, f'خطا: {exc}', None
-            self.results.put((generation, state, detail, target))
+            self.results.put((generation, *self.scan_and_act(generation, restore_minimized)))
         threading.Thread(target=worker, daemon=True).start()
+
+    def scan_and_act(self, generation, restore_minimized):
+        # A click error must not overwrite the independently observed VPN state.
+        try:
+            state, detail, target = check_vpn(restore_minimized)
+        except Exception as exc:
+            return State.UNKNOWN, f'خطا در خواندن وضعیت: {exc}', None
+        try:
+            with self.lock:
+                now = time.monotonic()
+                if self.active and generation == self.generation and retry_due(state, target, now, self.last_attempt):
+                    hwnd, pid, point, size, rect = target
+                    matches = target_windows(windows())
+                    if len(matches) != 1 or matches[0][:2] != (hwnd, pid):
+                        raise RuntimeError('پنجرهٔ VPN تغییر کرده؛ کلیک لغو شد.')
+                    try:
+                        click_connect(hwnd, pid, point, size, rect)
+                    finally:
+                        self.last_attempt = time.monotonic()
+                    detail = 'درخواست کلیک ارسال شد؛ منتظر بررسی نتیجه.'
+        except Exception as exc:
+            detail = f'وضعیت قطع است؛ خطا در کلیک: {exc}'
+        return state, detail, target
 
     def poll(self):
         if self.closed:
