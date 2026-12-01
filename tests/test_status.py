@@ -21,6 +21,13 @@ class StatusTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(classify(text), state)
 
+    def test_cancel_means_connecting_and_suppresses_connect(self):
+        for text in ['Cancel', 'CANCEL', 'Connect\nCancel', 'Stop\nCancel']:
+            with self.subTest(text=text):
+                self.assertEqual(classify(text), State.CONNECTING)
+        self.assertEqual(classify('Disconnecting\nCancel'), State.DISCONNECTING)
+        self.assertEqual(classify('cancellation'), State.UNKNOWN)
+
     def test_spaced_transition_ocr(self):
         for text, expected in [('Con necting...', State.CONNECTING), ('D i s c o n n e c t i n g', State.DISCONNECTING), ('CONNECT-ING', State.CONNECTING), ('connection', State.UNKNOWN)]:
             with self.subTest(text=text):

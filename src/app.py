@@ -47,8 +47,8 @@ class App:
     def __init__(self, root):
         self.root = root
         root.title('VPN Auto Connect | اتصال خودکار')
-        root.geometry('690x560')
-        root.minsize(620, 510)
+        root.geometry('690x610')
+        root.minsize(620, 560)
         root.configure(bg='#f2f5f9')
         self.results = queue.Queue()
         self.lock = threading.Lock()
@@ -62,6 +62,8 @@ class App:
         self.last_target = None
         self.interval = 5.0
         self.interval_text = tk.StringVar(value='5')
+        self.retry_interval = 3.0
+        self.retry_text = tk.StringVar(value='3')
         self.state_text = tk.StringVar(value='خاموش')
         self.detail = tk.StringVar(value='برای شروع اسکن و اتصال خودکار، روشن کنید.')
         self.running_text = tk.StringVar(value='سیستم خاموش است')
@@ -98,19 +100,27 @@ class App:
         interval_row.pack(pady=(8, 0))
         ttk.Label(interval_row, text='فاصلهٔ اسکن (ثانیه):').pack(side='left', padx=4)
         ttk.Entry(interval_row, textvariable=self.interval_text, width=7, justify='center').pack(side='left')
-        ttk.Button(interval_row, text='اعمال زمان', command=self.apply_interval).pack(side='left', padx=5)
+        click_row = ttk.Frame(frame)
+        click_row.pack(pady=(6, 0))
+        ttk.Label(click_row, text='فاصلهٔ کلیک‌ها در حالت قطع (ثانیه):').pack(side='left', padx=4)
+        ttk.Entry(click_row, textvariable=self.retry_text, width=7, justify='center').pack(side='left')
+        ttk.Button(click_row, text='اعمال زمان‌ها', command=self.apply_interval).pack(side='left', padx=5)
         ttk.Checkbutton(frame, text='اگر VPN مینیمایز شد، آن را در پس‌زمینه باز کن', variable=self.restore_minimized).pack(pady=(8, 0))
-        ttk.Label(frame, text='هر تلاش: نگه‌داشتن دکمه ۰٫۲۵ ثانیه؛ بررسی دوباره پس از ۵ ثانیه', style='Sub.TLabel', wraplength=600).pack(pady=(8, 0))
+        ttk.Label(frame, text='هر کلیک ۰٫۲۵ ثانیه نگه داشته می‌شود؛ در حال اتصال کلیک نمی‌کند.', style='Sub.TLabel', wraplength=600).pack(pady=(8, 0))
 
     def apply_interval(self):
         try:
-            self.interval = parse_interval(self.interval_text.get())
+            scan_interval = parse_interval(self.interval_text.get(), 'اسکن')
+            retry_interval = parse_interval(self.retry_text.get(), 'کلیک')
         except ValueError as exc:
             self.detail.set(str(exc))
             return False
-        self.detail.set(f'فاصلهٔ اسکن: {self.interval:g} ثانیه')
+        with self.lock:
+            self.interval = scan_interval
+            self.retry_interval = retry_interval
+        self.detail.set(f'اسکن: {self.interval:g} ثانیه · فاصلهٔ کلیک‌ها: {self.retry_interval:g} ثانیه')
         if self.active and not self.busy:
-            self.schedule(next_delay(self.interval, self.last_state, self.last_target, time.monotonic(), self.last_attempt))
+            self.schedule(next_delay(self.interval, self.last_state, self.last_target, time.monotonic(), self.last_attempt, self.retry_interval))
         return True
 
     def start(self):
@@ -170,7 +180,7 @@ class App:
         try:
             with self.lock:
                 now = time.monotonic()
-                if self.active and generation == self.generation and retry_due(state, target, now, self.last_attempt):
+                if self.active and generation == self.generation and retry_due(state, target, now, self.last_attempt, self.retry_interval):
                     hwnd, pid, point, size, rect = target
                     matches = target_windows(windows())
                     if len(matches) != 1 or matches[0][:2] != (hwnd, pid):
@@ -200,7 +210,7 @@ class App:
                 self.state_text.set(state.value)
                 self.state_label.configure(fg=COLORS[state])
                 self.detail.set(detail)
-                delay = next_delay(self.interval, state, target, time.monotonic(), self.last_attempt)
+                delay = next_delay(self.interval, state, target, time.monotonic(), self.last_attempt, self.retry_interval)
                 self.schedule(delay)
         except queue.Empty:
             pass

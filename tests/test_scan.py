@@ -18,6 +18,7 @@ class ScanTests(unittest.TestCase):
         self.app.active = True
         self.app.generation = 3
         self.app.last_attempt = None
+        self.app.retry_interval = 3.0
         self.target = (42, 10, (20, 30), (100, 100), (0, 0, 100, 100))
 
     def test_click_error_does_not_erase_disconnected_status(self):
@@ -65,3 +66,38 @@ class ScanTests(unittest.TestCase):
             point = click.call_args.args[2]
             self.assertLess((point[0] - 568)**2 + (point[1] - 356)**2, 55**2, point)
             self.assertIsNotNone(target)
+
+    def test_cancel_via_ocr_does_not_click(self):
+        from PIL import Image
+        from status import State
+        image = Image.new('RGB', (1000, 700), 'white')
+        item = (42, 10, 'Hotspot Shield VPN - Wifi Proxy')
+        lines = [('Cancel', 200, 300, 260, 325), ('Connect', 200, 400, 260, 425)]
+        with patch.object(self.app_module, 'windows', return_value=[item]), \
+             patch.object(self.app_module, 'capture_window_snapshot', return_value=(image, (0, 0, 1000, 700))), \
+             patch.object(self.app_module, 'recognize_lines', return_value=lines), \
+             patch.object(self.app_module, 'click_connect') as click:
+            state, _, target = self.app.scan_and_act(3, False)
+            self.assertEqual(state, State.CONNECTING)
+            self.assertIsNone(target)
+            click.assert_not_called()
+
+    def test_repeat_click_after_configured_delay_only_if_still_disconnected(self):
+        from status import State
+        clock = [100.0]
+        with patch.object(self.app_module, 'check_vpn', return_value=(State.DISCONNECTED, 'seen', self.target)) as check, \
+             patch.object(self.app_module, 'windows', return_value=[(42, 10, 'Hotspot Shield VPN - Wifi Proxy')]), \
+             patch.object(self.app_module, 'click_connect') as click, \
+             patch.object(self.app_module.time, 'monotonic', side_effect=lambda: clock[0]):
+            self.app.scan_and_act(3, False)
+            self.assertEqual(click.call_count, 1)
+            clock[0] = 102.99
+            self.app.scan_and_act(3, False)
+            self.assertEqual(click.call_count, 1)
+            clock[0] = 103.0
+            self.app.scan_and_act(3, False)
+            self.assertEqual(click.call_count, 2)
+            clock[0] = 110.0
+            check.return_value = (State.CONNECTING, 'Cancel', None)
+            self.app.scan_and_act(3, False)
+            self.assertEqual(click.call_count, 2)

@@ -3,17 +3,17 @@ import math
 import re
 from status import State
 
-RETRY_SECONDS = 5.0
+DEFAULT_RETRY_SECONDS = 3.0
 HOLD_SECONDS = .25
 
 
-def parse_interval(value):
+def parse_interval(value, label='اسکن'):
     try:
         seconds = float(value)
     except (TypeError, ValueError):
-        raise ValueError('فاصلهٔ اسکن باید عددی بین ۱ و ۳۶۰۰ ثانیه باشد.')
+        raise ValueError(f'فاصلهٔ {label} باید عددی بین ۱ و ۳۶۰۰ ثانیه باشد.')
     if not math.isfinite(seconds) or not 1 <= seconds <= 3600:
-        raise ValueError('فاصلهٔ اسکن باید عددی بین ۱ و ۳۶۰۰ ثانیه باشد.')
+        raise ValueError(f'فاصلهٔ {label} باید عددی بین ۱ و ۳۶۰۰ ثانیه باشد.')
     return seconds
 
 
@@ -38,13 +38,12 @@ def connect_point(lines, width, height):
     return candidates[0] if len(candidates) == 1 else None
 
 
-def retry_due(state, point, now, last_attempt):
-    return state == State.DISCONNECTED and point is not None and (last_attempt is None or now - last_attempt >= RETRY_SECONDS)
+def retry_due(state, point, now, last_attempt, retry_interval=DEFAULT_RETRY_SECONDS):
+    return state == State.DISCONNECTED and point is not None and (last_attempt is None or now - last_attempt >= retry_interval)
 
 
-def next_delay(interval, state, point, now, last_attempt):
+def next_delay(interval, state, point, now, last_attempt, retry_interval=DEFAULT_RETRY_SECONDS):
     if state == State.DISCONNECTED and point is not None and last_attempt is not None:
-        remaining = RETRY_SECONDS - (now - last_attempt)
-        if remaining > 0:
-            return min(interval, remaining)
+        remaining = retry_interval - (now - last_attempt)
+        return min(interval, max(0.1, remaining))
     return interval
