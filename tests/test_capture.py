@@ -53,3 +53,13 @@ class CaptureTests(unittest.TestCase):
              patch.object(engine, 'restore_in_background') as restore:
             self.assertIs(engine.capture_window(42, 10, restore_minimized=True), image)
             restore.assert_called_once_with(42)
+
+    def test_snapshot_rejects_window_move_during_capture(self):
+        import engine
+        with patch.object(engine.win32gui, 'IsWindow', return_value=True), \
+             patch.object(engine.win32gui, 'IsIconic', return_value=False), \
+             patch.object(engine.win32process, 'GetWindowThreadProcessId', return_value=(1, 10)), \
+             patch.object(engine, 'window_rect', side_effect=[(0, 0, 100, 100), (10, 0, 110, 100)]), \
+             patch.object(engine, 'capture_window', return_value=object()):
+            with self.assertRaises(RuntimeError):
+                engine.capture_window_snapshot(42, 10)

@@ -236,6 +236,23 @@ def window_rect(hwnd, pid):
     return win32gui.GetWindowRect(hwnd)
 
 
+
+def capture_window_snapshot(hwnd, pid, restore_minimized=False):
+    # Measure on both sides of capture; never use an image of a different
+    # layout to calculate a click in a newly resized or moved window.
+    if not win32gui.IsWindow(hwnd) or win32process.GetWindowThreadProcessId(hwnd)[1] != pid:
+        raise RuntimeError('پنجرهٔ VPN بسته شده است.')
+    if win32gui.IsIconic(hwnd):
+        if not restore_minimized:
+            raise RuntimeError('پنجرهٔ VPN مینیمایز است؛ آن را باز کنید یا گزینهٔ باز کردن در پس‌زمینه را فعال کنید.')
+        restore_in_background(hwnd)
+    before = window_rect(hwnd, pid)
+    image = capture_window(hwnd, pid)
+    if window_rect(hwnd, pid) != before:
+        raise RuntimeError('پنجره هنگام خواندن تغییر کرد؛ دوباره بررسی می‌شود.')
+    return image, before
+
+
 def click_connect(hwnd, pid, point, image_size, rect, hold=.25):
     """Post a held click to the chosen window only, without moving the cursor.
 

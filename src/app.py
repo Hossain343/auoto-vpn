@@ -8,7 +8,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from automation import connect_point, next_delay, parse_interval, retry_due
-from engine import capture_window, click_connect, recognize_lines, window_rect, windows
+from engine import capture_window_snapshot, click_connect, recognize_lines, windows
 from status import State, classify, target_windows
 
 COLORS = {
@@ -24,8 +24,7 @@ def check_vpn(restore_minimized=False):
     if len(matches) > 1:
         return State.UNKNOWN, 'چند پنجرهٔ VPN پیدا شد؛ فقط یکی را باز نگه دارید.', None
     hwnd, pid, _ = matches[0]
-    image = capture_window(hwnd, pid, restore_minimized=restore_minimized)
-    rect = window_rect(hwnd, pid)
+    image, rect = capture_window_snapshot(hwnd, pid, restore_minimized=restore_minimized)
     width, height = image.size
     x, y = int(width * .2), int(height * .12)
     area = image.crop((x, y, int(width * .8), int(height * .8)))
