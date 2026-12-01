@@ -16,14 +16,18 @@ class AutomationTests(unittest.TestCase):
     def test_only_disconnected_with_button_and_cooldown(self):
         point = (100, 100)
         self.assertTrue(retry_due(State.DISCONNECTED, point, 10, None))
-        self.assertFalse(retry_due(State.DISCONNECTED, point, 14.99, 10))
-        self.assertTrue(retry_due(State.DISCONNECTED, point, 15, 10))
+        self.assertFalse(retry_due(State.DISCONNECTED, point, 12.99, 10))
+        self.assertTrue(retry_due(State.DISCONNECTED, point, 13, 10))
+        self.assertFalse(retry_due(State.DISCONNECTED, point, 13.99, 10, 4))
+        self.assertTrue(retry_due(State.DISCONNECTED, point, 14, 10, 4))
         self.assertFalse(retry_due(State.DISCONNECTED, None, 100, None))
         for state in (State.CONNECTED, State.CONNECTING, State.DISCONNECTING, State.UNKNOWN):
             self.assertFalse(retry_due(state, point, 100, 10))
 
     def test_retry_schedule(self):
-        self.assertEqual(next_delay(20, State.DISCONNECTED, (1, 1), 101, 100), 4)
+        self.assertEqual(next_delay(20, State.DISCONNECTED, (1, 1), 101, 100), 2)
+        self.assertEqual(next_delay(20, State.DISCONNECTED, (1, 1), 101, 100, 7), 6)
+        self.assertEqual(next_delay(20, State.DISCONNECTED, (1, 1), 110, 100, 7), .1)
         self.assertEqual(next_delay(2, State.DISCONNECTED, (1, 1), 101, 100), 2)
         self.assertEqual(next_delay(20, State.CONNECTING, None, 101, 100), 20)
         self.assertEqual(next_delay(20, State.DISCONNECTED, None, 101, 100), 20)

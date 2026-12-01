@@ -25,7 +25,7 @@ def run():
     log('engine created: ' + engine.recognizer_language.language_tag)
     fixture_dir = os.environ.get('SELFTEST_FIXTURES')
     if fixture_dir:
-        for name, expected in [('connected', State.CONNECTED), ('disconnected', State.DISCONNECTED), ('disconnecting', State.DISCONNECTING)]:
+        for name, expected in [('connected', State.CONNECTED), ('disconnected', State.DISCONNECTED), ('disconnecting', State.DISCONNECTING), ('cancel-synthetic', State.CONNECTING)]:
             with Image.open(os.path.join(fixture_dir, name + '.png')) as image:
                 result = asyncio.run(_recognize(image, engine))
                 log(f'fixture {name}: {result!r}')
@@ -34,7 +34,7 @@ def run():
         return
     font = ImageFont.truetype('arial.ttf', 64)
     for label, expected in [('Stop', State.CONNECTED), ('Connect', State.DISCONNECTED),
-                            ('Connecting', State.CONNECTING), ('Disconnecting', State.DISCONNECTING)]:
+                            ('Connecting', State.CONNECTING), ('Cancel', State.CONNECTING), ('Disconnecting', State.DISCONNECTING)]:
         log('testing ' + label)
         image = Image.new('RGB', (900, 180), '#001633')
         draw = ImageDraw.Draw(image)

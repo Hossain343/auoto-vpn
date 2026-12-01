@@ -13,7 +13,7 @@ class ScreenshotOcrTests(unittest.TestCase):
         from engine import recognize
         from status import State, classify
         fixtures = Path(__file__).parent / 'fixtures'
-        for name, expected in [('connected', State.CONNECTED), ('disconnected', State.DISCONNECTED), ('disconnecting', State.DISCONNECTING)]:
+        for name, expected in [('connected', State.CONNECTED), ('disconnected', State.DISCONNECTED), ('disconnecting', State.DISCONNECTING), ('cancel-synthetic', State.CONNECTING)]:
             with self.subTest(name=name), Image.open(fixtures / (name + '.png')) as image:
                 text = recognize(image)
                 self.assertEqual(classify(text), expected, f'OCR output: {text!r}')

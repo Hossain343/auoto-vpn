@@ -30,6 +30,11 @@ def classify(text):
     if transitions:
         return State.UNKNOWN
 
+    # Hotspot Shield shows "Cancel" while attempting a connection. It must
+    # suppress a Connect/Stop marker that may still be on screen during transition.
+    if has('cancel'):
+        return State.CONNECTING
+
     connected = has('connected') or has('stop')
     disconnected = has('disconnected') or has('connect')
     if connected == disconnected:
