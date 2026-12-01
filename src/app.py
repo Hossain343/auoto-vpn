@@ -1,4 +1,4 @@
-"""Monitor the visible Hotspot Shield window using local Windows OCR."""
+"""Locally monitor and optionally reconnect the Hotspot Shield window."""
 import ctypes
 import queue
 import sys
@@ -7,57 +7,67 @@ import time
 import tkinter as tk
 from tkinter import ttk
 
-from engine import capture_window, recognize, windows
+from automation import connect_point, next_delay, parse_interval, retry_due
+from engine import capture_window_snapshot, click_connect, recognize_lines, windows
 from status import State, classify, target_windows
 
-INTERVAL_MS = 2000
 COLORS = {
-    State.CONNECTED: '#15815b',
-    State.DISCONNECTED: '#d45151',
-    State.CONNECTING: '#bc7816',
-    State.DISCONNECTING: '#bc7816',
-    State.UNKNOWN: '#586a81',
+    State.CONNECTED: '#15815b', State.DISCONNECTED: '#d45151',
+    State.CONNECTING: '#bc7816', State.DISCONNECTING: '#bc7816', State.UNKNOWN: '#586a81',
 }
 
 
 def check_vpn(restore_minimized=False):
     matches = target_windows(windows())
     if not matches:
-        return State.UNKNOWN, 'پنجرهٔ Hotspot Shield پیدا نشد؛ برنامه را باز کنید.'
+        return State.UNKNOWN, 'پنجرهٔ Hotspot Shield پیدا نشد؛ برنامه را باز کنید.', None
     if len(matches) > 1:
-        return State.UNKNOWN, 'چند پنجرهٔ Hotspot Shield پیدا شد؛ فقط یکی را باز نگه دارید.'
+        return State.UNKNOWN, 'چند پنجرهٔ VPN پیدا شد؛ فقط یکی را باز نگه دارید.', None
     hwnd, pid, _ = matches[0]
-    image = capture_window(hwnd, pid, restore_minimized=restore_minimized)
-    # Isolate the central status area so small transition text is enlarged by OCR
-    # and labels elsewhere in the window cannot be mistaken for its status.
+    image, rect = capture_window_snapshot(hwnd, pid, restore_minimized=restore_minimized)
     width, height = image.size
-    area = image.crop((int(width * .2), int(height * .12), int(width * .8), int(height * .8)))
-    state = classify(recognize(area))
+    x, y = int(width * .2), int(height * .12)
+    area = image.crop((x, y, int(width * .8), int(height * .8)))
+    lines = recognize_lines(area)
+    state = classify('\n'.join(line[0] for line in lines))
+    # Only the central Connect label may authorize a click. Full-frame OCR is
+    # useful for display but can contain unrelated text or buttons.
+    mapped = [(t, l+x, top+y, r+x, bottom+y) for t, l, top, r, bottom in lines]
+    point = connect_point(mapped, width, height) if state == State.DISCONNECTED else None
     if state == State.UNKNOWN:
-        state = classify(recognize(image))
+        state = classify('\n'.join(line[0] for line in recognize_lines(image)))
     if state == State.UNKNOWN:
-        return state, 'وضعیت از تصویر تشخیص داده نشد. پنجره را باز نگه دارید و دوباره بررسی کنید.'
-    return state, 'آخرین بررسی: ' + time.strftime('%H:%M:%S')
+        return state, 'وضعیت خوانا نیست؛ هیچ کلیکی انجام نمی‌شود.', None
+    if state == State.DISCONNECTED and point is None:
+        return state, 'دکمهٔ اتصال با اطمینان پیدا نشد؛ کلیک انجام نمی‌شود.', None
+    return state, 'آخرین بررسی: ' + time.strftime('%H:%M:%S'), (hwnd, pid, point, image.size, rect) if point else None
 
 
 class App:
     def __init__(self, root):
         self.root = root
-        root.title('VPN Status Monitor | وضعیت اتصال')
-        root.geometry('630x470')
-        root.minsize(570, 420)
+        root.title('VPN Auto Connect | اتصال خودکار')
+        root.geometry('690x560')
+        root.minsize(620, 510)
         root.configure(bg='#f2f5f9')
         self.results = queue.Queue()
-        self.busy = False
-        self.pending = False
+        self.lock = threading.Lock()
+        self.active = False
         self.closed = False
-        self.state_text = tk.StringVar(value='در حال بررسی…')
-        self.detail = tk.StringVar(value='پنجرهٔ Hotspot Shield به‌صورت خودکار پیدا می‌شود.')
+        self.generation = 0
+        self.busy = False
+        self.timer = None
+        self.last_attempt = None
+        self.last_state = State.UNKNOWN
+        self.last_target = None
+        self.interval = 5.0
+        self.interval_text = tk.StringVar(value='5')
+        self.state_text = tk.StringVar(value='خاموش')
+        self.detail = tk.StringVar(value='برای شروع اسکن و اتصال خودکار، روشن کنید.')
+        self.running_text = tk.StringVar(value='سیستم خاموش است')
         self.restore_minimized = tk.BooleanVar(value=False)
         self.build_ui()
-        self.refresh()
         self.root.after(100, self.poll)
-        self.root.after(INTERVAL_MS, self.tick)
         self.root.protocol('WM_DELETE_WINDOW', self.close)
 
     def build_ui(self):
@@ -67,72 +77,133 @@ class App:
         style.configure('TLabel', background='#f2f5f9', foreground='#17263f', font=('Segoe UI', 10))
         style.configure('Title.TLabel', font=('Segoe UI', 21, 'bold'))
         style.configure('Sub.TLabel', foreground='#53647b', font=('Segoe UI', 10))
-        style.configure('Accent.TButton', font=('Segoe UI', 11, 'bold'), padding=(20, 9), background='#315fda', foreground='white')
+        style.configure('TButton', font=('Segoe UI', 10), padding=(12, 7))
+        style.configure('Accent.TButton', font=('Segoe UI', 11, 'bold'), padding=(18, 8), background='#315fda', foreground='white')
         style.map('Accent.TButton', background=[('active', '#244db9')])
-        frame = ttk.Frame(self.root, padding=24)
+        frame = ttk.Frame(self.root, padding=20)
         frame.pack(fill='both', expand=True)
         ttk.Label(frame, text='Hotspot Shield', style='Title.TLabel').pack(anchor='center')
-        ttk.Label(frame, text='وضعیت اتصال VPN', style='Sub.TLabel').pack(anchor='center', pady=(3, 18))
+        ttk.Label(frame, text='بررسی وضعیت و اتصال خودکار', style='Sub.TLabel').pack(anchor='center', pady=(2, 8))
         card = tk.Frame(frame, bg='white', highlightbackground='#dfe7f0', highlightthickness=1)
         card.pack(fill='both', expand=True)
-        tk.Label(card, text='وضعیت فعلی', bg='white', fg='#687990', font=('Segoe UI', 10)).pack(pady=(16, 1))
+        tk.Label(card, textvariable=self.running_text, bg='white', fg='#687990', font=('Segoe UI', 10)).pack(pady=(10, 1))
         self.state_label = tk.Label(card, textvariable=self.state_text, bg='white', fg=COLORS[State.UNKNOWN], font=('Segoe UI', 23, 'bold'))
-        self.state_label.pack(pady=4)
-        tk.Label(card, textvariable=self.detail, bg='white', fg='#64748b', font=('Segoe UI', 9), wraplength=470, justify='center').pack(padx=15, pady=(0, 10))
-        ttk.Checkbutton(frame, text='اگر VPN مینیمایز شد، آن را در پس‌زمینه باز کن',
-                        variable=self.restore_minimized).pack(pady=(10, 0))
-        ttk.Button(frame, text='↻  بررسی دوباره', style='Accent.TButton', command=self.refresh).pack(pady=(8, 4))
-        ttk.Label(frame, text='بررسی خودکار هر ۲ ثانیه · پردازش آفلاین', style='Sub.TLabel').pack()
+        self.state_label.pack(pady=3)
+        tk.Label(card, textvariable=self.detail, bg='white', fg='#64748b', font=('Segoe UI', 9), wraplength=560, justify='center').pack(padx=15, pady=(0, 8))
+        row = ttk.Frame(frame)
+        row.pack(pady=(9, 0))
+        ttk.Button(row, text='▶ روشن', style='Accent.TButton', command=self.start).pack(side='left', padx=4)
+        ttk.Button(row, text='■ خاموش', command=self.stop).pack(side='left', padx=4)
+        interval_row = ttk.Frame(frame)
+        interval_row.pack(pady=(8, 0))
+        ttk.Label(interval_row, text='فاصلهٔ اسکن (ثانیه):').pack(side='left', padx=4)
+        ttk.Entry(interval_row, textvariable=self.interval_text, width=7, justify='center').pack(side='left')
+        ttk.Button(interval_row, text='اعمال زمان', command=self.apply_interval).pack(side='left', padx=5)
+        ttk.Checkbutton(frame, text='اگر VPN مینیمایز شد، آن را در پس‌زمینه باز کن', variable=self.restore_minimized).pack(pady=(8, 0))
+        ttk.Label(frame, text='هر تلاش: نگه‌داشتن دکمه ۰٫۲۵ ثانیه؛ بررسی دوباره پس از ۵ ثانیه', style='Sub.TLabel', wraplength=600).pack(pady=(8, 0))
 
-    def refresh(self):
-        if self.closed:
+    def apply_interval(self):
+        try:
+            self.interval = parse_interval(self.interval_text.get())
+        except ValueError as exc:
+            self.detail.set(str(exc))
+            return False
+        self.detail.set(f'فاصلهٔ اسکن: {self.interval:g} ثانیه')
+        if self.active and not self.busy:
+            self.schedule(next_delay(self.interval, self.last_state, self.last_target, time.monotonic(), self.last_attempt))
+        return True
+
+    def start(self):
+        if not self.apply_interval() or self.closed:
             return
-        if self.busy:
-            # Run a fresh check after the current one; do not present its stale result.
-            self.pending = True
-            self.state_text.set('در حال بررسی…')
-            self.state_label.configure(fg=COLORS[State.UNKNOWN])
-            self.detail.set('در انتظار بررسی جدید…')
-            return
-        self.busy = True
+        with self.lock:
+            if self.active:
+                return
+            self.active = True
+            self.generation += 1
+        self.running_text.set('سیستم روشن است · اتصال خودکار فعال')
         self.state_text.set('در حال بررسی…')
         self.state_label.configure(fg=COLORS[State.UNKNOWN])
-        self.detail.set('در حال خواندن پنجره…')
+        self.detail.set('در حال خواندن پنجرهٔ VPN…')
+        if not self.busy:
+            self.launch()
+
+    def cancel_timer(self):
+        if self.timer is not None:
+            self.root.after_cancel(self.timer)
+            self.timer = None
+
+    def stop(self):
+        # A held press is completed and released before OFF returns; no new
+        # click can start after this lock is acquired.
+        with self.lock:
+            self.active = False
+            self.generation += 1
+        self.cancel_timer()
+        self.running_text.set('سیستم خاموش است')
+        self.state_text.set('خاموش')
+        self.state_label.configure(fg=COLORS[State.UNKNOWN])
+        self.detail.set('اسکن و اتصال خودکار متوقف شد.')
+
+    def schedule(self, seconds):
+        self.cancel_timer()
+        if self.active and not self.closed:
+            self.timer = self.root.after(max(100, round(seconds * 1000)), self.launch)
+
+    def launch(self):
+        self.timer = None
+        if not self.active or self.busy or self.closed:
+            return
+        self.busy = True
+        generation = self.generation
         restore_minimized = self.restore_minimized.get()
         def worker():
+            target = None
             try:
-                result = check_vpn(restore_minimized)
+                state, detail, target = check_vpn(restore_minimized)
+                now = time.monotonic()
+                with self.lock:
+                    if self.active and generation == self.generation and retry_due(state, target, now, self.last_attempt):
+                        hwnd, pid, point, size, rect = target
+                        # Verify that the exact target is still the unique VPN window.
+                        matches = target_windows(windows())
+                        if len(matches) != 1 or matches[0][:2] != (hwnd, pid):
+                            raise RuntimeError('پنجرهٔ VPN تغییر کرده؛ کلیک لغو شد.')
+                        try:
+                            click_connect(hwnd, pid, point, size, rect)
+                        finally:
+                            # Even a failed attempt is throttled; never hammer the UI.
+                            self.last_attempt = time.monotonic()
+                        detail = 'تلاش برای اتصال انجام شد؛ در انتظار بررسی وضعیت.'
             except Exception as exc:
-                result = (State.UNKNOWN, f'خطا در بررسی: {exc}')
-            self.results.put(result)
+                state, detail, target = State.UNKNOWN, f'خطا: {exc}', None
+            self.results.put((generation, state, detail, target))
         threading.Thread(target=worker, daemon=True).start()
-
-    def tick(self):
-        if self.closed:
-            return
-        if not self.busy:
-            self.refresh()
-        self.root.after(INTERVAL_MS, self.tick)
 
     def poll(self):
         if self.closed:
             return
         try:
             while True:
-                state, detail = self.results.get_nowait()
+                generation, state, detail, target = self.results.get_nowait()
                 self.busy = False
-                if self.pending:
-                    self.pending = False
-                    self.refresh()
+                if not self.active:
                     continue
+                if generation != self.generation:
+                    self.launch()
+                    continue
+                self.last_state, self.last_target = state, target
                 self.state_text.set(state.value)
                 self.state_label.configure(fg=COLORS[state])
                 self.detail.set(detail)
+                delay = next_delay(self.interval, state, target, time.monotonic(), self.last_attempt)
+                self.schedule(delay)
         except queue.Empty:
             pass
         self.root.after(100, self.poll)
 
     def close(self):
+        self.stop()
         self.closed = True
         self.root.destroy()
 

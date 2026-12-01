@@ -21,3 +21,22 @@ class ScreenshotOcrTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+@unittest.skipUnless(sys.platform == 'win32', 'Windows OCR is only available on Windows')
+class ButtonLocationTests(unittest.TestCase):
+    def test_connect_label_in_window_layout(self):
+        from PIL import Image
+        from engine import recognize_lines
+        from automation import connect_point
+        from status import State, classify
+        image = Image.new('RGB', (1138, 745), '#001633')
+        with Image.open(Path(__file__).parent / 'fixtures' / 'disconnected.png') as label:
+            image.paste(label, (500, 475))
+        x, y = int(image.width * .2), int(image.height * .12)
+        area = image.crop((x, y, int(image.width * .8), int(image.height * .8)))
+        lines = recognize_lines(area)
+        self.assertEqual(classify('\n'.join(line[0] for line in lines)), State.DISCONNECTED)
+        mapped = [(t, l+x, top+y, r+x, bottom+y) for t, l, top, r, bottom in lines]
+        point = connect_point(mapped, *image.size)
+        self.assertIsNotNone(point, repr(mapped))
+        self.assertTrue(525 <= point[0] <= 615 and 300 <= point[1] <= 400, point)

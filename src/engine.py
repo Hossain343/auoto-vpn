@@ -6,6 +6,7 @@ import os
 import threading
 import time
 
+import win32api
 import win32con
 import win32gui
 import win32process
@@ -173,8 +174,9 @@ def prepare_image(image, limit):
     return gray.convert('RGB')
 
 
-async def _recognize(image, engine):
+async def _recognize(image, engine, with_lines=False):
     limit = OcrEngine.max_image_dimension
+    original_size = image.size
     image = prepare_image(image, limit)
     if max(image.size) > limit:
         image = image.copy()
@@ -189,7 +191,24 @@ async def _recognize(image, engine):
         bitmap = await decoder.get_software_bitmap_async()
         try:
             result = await engine.recognize_async(bitmap)
-            return '\n'.join(line.text for line in result.lines)
+            if not with_lines:
+                return '\n'.join(line.text for line in result.lines)
+            # Coordinates of WinRT words refer to the prepared (possibly resized)
+            # bitmap; convert back to the original captured image dimensions.
+            sx = original_size[0] / image.width
+            sy = original_size[1] / image.height
+            lines = []
+            for line in result.lines:
+                words = list(line.words)
+                if not words:
+                    continue
+                rects = [word.bounding_rect for word in words]
+                lines.append((line.text,
+                              min(r.x for r in rects) * sx,
+                              min(r.y for r in rects) * sy,
+                              max(r.x + r.width for r in rects) * sx,
+                              max(r.y + r.height for r in rects) * sy))
+            return lines
         finally:
             bitmap.close()
     finally:
@@ -201,3 +220,76 @@ def recognize(image):
     async def run():
         return await _recognize(image, create_engine())
     return asyncio.run(run())
+
+
+def recognize_lines(image):
+    async def run():
+        return await _recognize(image, create_engine(), with_lines=True)
+    return asyncio.run(run())
+
+
+def window_rect(hwnd, pid):
+    if not win32gui.IsWindow(hwnd) or win32process.GetWindowThreadProcessId(hwnd)[1] != pid:
+        raise RuntimeError('پنجرهٔ VPN بسته شده است.')
+    if not win32gui.IsWindowVisible(hwnd) or win32gui.IsIconic(hwnd):
+        raise RuntimeError('پنجرهٔ VPN باز نیست یا مینیمایز است.')
+    return win32gui.GetWindowRect(hwnd)
+
+
+
+def capture_window_snapshot(hwnd, pid, restore_minimized=False):
+    # Measure on both sides of capture; never use an image of a different
+    # layout to calculate a click in a newly resized or moved window.
+    if not win32gui.IsWindow(hwnd) or win32process.GetWindowThreadProcessId(hwnd)[1] != pid:
+        raise RuntimeError('پنجرهٔ VPN بسته شده است.')
+    if win32gui.IsIconic(hwnd):
+        if not restore_minimized:
+            raise RuntimeError('پنجرهٔ VPN مینیمایز است؛ آن را باز کنید یا گزینهٔ باز کردن در پس‌زمینه را فعال کنید.')
+        restore_in_background(hwnd)
+    before = window_rect(hwnd, pid)
+    image = capture_window(hwnd, pid)
+    if window_rect(hwnd, pid) != before:
+        raise RuntimeError('پنجره هنگام خواندن تغییر کرد؛ دوباره بررسی می‌شود.')
+    return image, before
+
+
+def click_connect(hwnd, pid, point, image_size, rect, hold=.25):
+    """Post a held click to the chosen window only, without moving the cursor.
+
+    Applications may ignore synthetic messages; no connection success is inferred.
+    A moved/resized/replaced/minimized window is never clicked using stale OCR.
+    """
+    if window_rect(hwnd, pid) != rect:
+        raise RuntimeError('پنجره تغییر مکان یا اندازه داده؛ کلیک لغو شد.')
+    left, top, right, bottom = rect
+    width, height = image_size
+    if width <= 0 or height <= 0 or not (0 <= point[0] < width and 0 <= point[1] < height):
+        raise RuntimeError('مختصات دکمه معتبر نیست؛ کلیک لغو شد.')
+    screen = (left + round(point[0] * (right - left) / width),
+              top + round(point[1] * (bottom - top) / height))
+    root_point = win32gui.ScreenToClient(hwnd, screen)
+    client = win32gui.GetClientRect(hwnd)
+    if not (0 <= root_point[0] < client[2] and 0 <= root_point[1] < client[3]):
+        raise RuntimeError('دکمه بیرون محدودهٔ پنجره است؛ کلیک لغو شد.')
+    target = hwnd
+    local = root_point
+    # Route to the deepest child at that point, never another process/window.
+    while True:
+        child = win32gui.ChildWindowFromPointEx(target, local, win32con.CWP_SKIPINVISIBLE | win32con.CWP_SKIPDISABLED | win32con.CWP_SKIPTRANSPARENT)
+        if not child or child == target:
+            break
+        if win32process.GetWindowThreadProcessId(child)[1] != pid:
+            raise RuntimeError('پنجرهٔ دکمه معتبر نیست؛ کلیک لغو شد.')
+        target = child
+        local = win32gui.ScreenToClient(target, screen)
+    if window_rect(hwnd, pid) != rect:
+        raise RuntimeError('پنجره تغییر کرده؛ کلیک لغو شد.')
+    lparam = win32api.MAKELONG(local[0], local[1])
+    win32gui.PostMessage(target, win32con.WM_MOUSEMOVE, 0, lparam)
+    win32gui.PostMessage(target, win32con.WM_LBUTTONDOWN, win32con.MK_LBUTTON, lparam)
+    try:
+        time.sleep(hold)
+    finally:
+        # Always release a delivered press, including if the monitor is stopped.
+        if win32gui.IsWindow(target) and win32process.GetWindowThreadProcessId(target)[1] == pid:
+            win32gui.PostMessage(target, win32con.WM_LBUTTONUP, 0, lparam)
