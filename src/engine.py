@@ -80,7 +80,8 @@ def restore_in_background(hwnd, timeout=2.0):
     """
     flags = win32con.SWP_NOMOVE | win32con.SWP_NOSIZE | win32con.SWP_NOACTIVATE
     win32gui.SetWindowPos(hwnd, win32con.HWND_BOTTOM, 0, 0, 0, 0, flags)
-    win32gui.ShowWindowAsync(hwnd, win32con.SW_SHOWNOACTIVATE)
+    if not ctypes.windll.user32.ShowWindowAsync(ctypes.c_void_p(hwnd), win32con.SW_SHOWNOACTIVATE):
+        raise RuntimeError('باز کردن پنجرهٔ VPN در پس‌زمینه ممکن نشد.')
     deadline = time.monotonic() + timeout
     while win32gui.IsIconic(hwnd) and time.monotonic() < deadline:
         time.sleep(.05)
