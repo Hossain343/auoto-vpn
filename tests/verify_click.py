@@ -31,6 +31,7 @@ win32gui.UpdateWindow(hwnd)
 win32gui.PumpMessages()
 ''', out])
     cover = None
+    child_process = None
     try:
         deadline = time.monotonic() + 10
         hwnd = 0
@@ -63,8 +64,47 @@ win32gui.PumpMessages()
         if foreground and win32gui.GetForegroundWindow() != foreground:
             raise AssertionError('Click activated target window')
         print(f'Covered target got press and release after {duration:.2f}s without activation')
+        # The VPN's rendered child may be owned by a different process from
+        # its top-level HWND. Create exactly that cross-process arrangement.
+        os.remove(out)
+        child_process = subprocess.Popen([sys.executable, '-c', '''
+import sys, time, win32api, win32con, win32gui
+
+def handler(hwnd, msg, wp, lp):
+    if msg in (win32con.WM_LBUTTONDOWN, win32con.WM_LBUTTONUP):
+        with open(sys.argv[2], 'a') as file:
+            file.write(str(msg) + ' ' + str(time.monotonic()) + "\\n")
+    return win32gui.DefWindowProc(hwnd, msg, wp, lp)
+wc = win32gui.WNDCLASS()
+wc.hInstance = win32api.GetModuleHandle(None)
+wc.lpszClassName = 'CrossProcessChild8dcb'
+wc.lpfnWndProc = handler
+win32gui.RegisterClass(wc)
+win32gui.CreateWindow(wc.lpszClassName, 'Cross-process child', win32con.WS_CHILD | win32con.WS_VISIBLE, 0, 0, 400, 300, int(sys.argv[1]), 0, wc.hInstance, None)
+win32gui.PumpMessages()
+''', str(hwnd), out])
+        deadline = time.monotonic() + 10
+        child = 0
+        while not child and time.monotonic() < deadline:
+            child = win32gui.FindWindowEx(hwnd, 0, 'CrossProcessChild8dcb', None)
+            time.sleep(.1)
+        if not child:
+            raise AssertionError('Cross-process child did not appear')
+        if win32process.GetWindowThreadProcessId(child)[1] == pid:
+            raise AssertionError('Child should run in another process')
+        click_connect(hwnd, pid, (size[0] // 2, size[1] // 2), size, rect)
+        deadline = time.monotonic() + 3
+        while (not os.path.exists(out) or len(Path(out).read_text().splitlines()) < 2) and time.monotonic() < deadline:
+            time.sleep(.1)
+        lines = Path(out).read_text().splitlines() if os.path.exists(out) else []
+        if len(lines) != 2 or [line.split()[0] for line in lines] != ['513', '514']:
+            raise AssertionError(f'Cross-process child did not receive click: {lines}')
+        print('Cross-process descendant received click without activating parent')
     finally:
         if cover is not None:
             cover.destroy()
+        if child_process is not None:
+            child_process.terminate()
+            child_process.wait(timeout=5)
         target.terminate()
         target.wait(timeout=5)

@@ -273,17 +273,22 @@ def click_connect(hwnd, pid, point, image_size, rect, hold=.25):
         raise RuntimeError('دکمه بیرون محدودهٔ پنجره است؛ کلیک لغو شد.')
     target = hwnd
     local = root_point
-    # Route to the deepest child at that point, never another process/window.
+    # Browsers and other multi-process UIs can legitimately host a child in
+    # another process. Require it to be a true descendant of the selected VPN
+    # window instead of rejecting it simply because its PID differs.
     while True:
         child = win32gui.ChildWindowFromPointEx(target, local, win32con.CWP_SKIPINVISIBLE | win32con.CWP_SKIPDISABLED | win32con.CWP_SKIPTRANSPARENT)
         if not child or child == target:
             break
-        if win32process.GetWindowThreadProcessId(child)[1] != pid:
+        if not win32gui.IsWindow(child) or not win32gui.IsChild(hwnd, child):
             raise RuntimeError('پنجرهٔ دکمه معتبر نیست؛ کلیک لغو شد.')
         target = child
         local = win32gui.ScreenToClient(target, screen)
     if window_rect(hwnd, pid) != rect:
         raise RuntimeError('پنجره تغییر کرده؛ کلیک لغو شد.')
+    target_pid = win32process.GetWindowThreadProcessId(target)[1]
+    if target != hwnd and not win32gui.IsChild(hwnd, target):
+        raise RuntimeError('پنجرهٔ دکمه تغییر کرده؛ کلیک لغو شد.')
     lparam = win32api.MAKELONG(local[0], local[1])
     win32gui.PostMessage(target, win32con.WM_MOUSEMOVE, 0, lparam)
     win32gui.PostMessage(target, win32con.WM_LBUTTONDOWN, win32con.MK_LBUTTON, lparam)
@@ -291,5 +296,5 @@ def click_connect(hwnd, pid, point, image_size, rect, hold=.25):
         time.sleep(hold)
     finally:
         # Always release a delivered press, including if the monitor is stopped.
-        if win32gui.IsWindow(target) and win32process.GetWindowThreadProcessId(target)[1] == pid:
+        if win32gui.IsWindow(target) and win32process.GetWindowThreadProcessId(target)[1] == target_pid:
             win32gui.PostMessage(target, win32con.WM_LBUTTONUP, 0, lparam)
