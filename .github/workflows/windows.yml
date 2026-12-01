@@ -26,7 +26,15 @@ jobs:
           python src/app.py --self-test
           python -m unittest discover -s tests -v
       - name: Verify capture of covered window
-        run: python tests/verify_background_capture.py
+        shell: pwsh
+        run: |
+          $result = python tests/verify_background_capture.py 2>&1 | Out-String
+          Write-Output $result
+          if ($LASTEXITCODE -ne 0) {
+            $message = $result -replace "`r?`n", ' | '
+            Write-Output "::error title=Background capture test::$message"
+            exit 1
+          }
       - name: Build Windows executable
         run: pyinstaller --noconfirm --clean --onefile --windowed --name WindowReader --collect-all winrt src/app.py
       - name: Smoke test packaged executable

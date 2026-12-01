@@ -4,6 +4,7 @@ import ctypes
 import io
 import os
 import threading
+import time
 
 import win32con
 import win32gui
@@ -72,11 +73,34 @@ def capture_graphics(hwnd, timeout=3.0):
     return result['image']
 
 
-def capture_window(hwnd, pid):
+def restore_in_background(hwnd, timeout=2.0):
+    """Restore only on explicit user opt-in, without activating the window.
+
+    Keep it behind other windows; leave it restored for subsequent captures.
+    """
+    flags = win32con.SWP_NOMOVE | win32con.SWP_NOSIZE | win32con.SWP_NOACTIVATE
+    win32gui.SetWindowPos(hwnd, win32con.HWND_BOTTOM, 0, 0, 0, 0, flags)
+    if not ctypes.windll.user32.ShowWindowAsync(ctypes.c_void_p(hwnd), win32con.SW_SHOWNOACTIVATE):
+        raise RuntimeError('باز کردن پنجرهٔ VPN در پس‌زمینه ممکن نشد.')
+    deadline = time.monotonic() + timeout
+    while win32gui.IsIconic(hwnd) and time.monotonic() < deadline:
+        time.sleep(.05)
+    if win32gui.IsIconic(hwnd):
+        raise RuntimeError('باز کردن پنجرهٔ مینیمایز در پس‌زمینه ممکن نشد.')
+    win32gui.SetWindowPos(hwnd, win32con.HWND_BOTTOM, 0, 0, 0, 0, flags)
+    # Give the application time to paint its restored window, not the stale frame.
+    time.sleep(.3)
+
+
+def capture_window(hwnd, pid, restore_minimized=False):
     if not win32gui.IsWindow(hwnd) or win32process.GetWindowThreadProcessId(hwnd)[1] != pid:
         raise RuntimeError('پنجره بسته شده است؛ دوباره آن را انتخاب کنید.')
     if win32gui.IsIconic(hwnd):
-        raise RuntimeError('پنجره مینیمایز است؛ ابتدا آن را باز کنید.')
+        if not restore_minimized:
+            raise RuntimeError('پنجرهٔ VPN مینیمایز است؛ آن را باز کنید یا گزینهٔ باز کردن در پس‌زمینه را فعال کنید.')
+        restore_in_background(hwnd)
+        if not win32gui.IsWindow(hwnd) or win32process.GetWindowThreadProcessId(hwnd)[1] != pid:
+            raise RuntimeError('پنجرهٔ VPN بسته شده است.')
     try:
         image = capture_graphics(hwnd)
         if max(channel[1] for channel in image.getextrema()) <= 3:

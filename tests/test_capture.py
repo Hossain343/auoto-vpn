@@ -41,3 +41,15 @@ class CaptureTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 engine.capture_window(42, 10)
             graphics.assert_not_called()
+
+    def test_minimized_restore_requires_opt_in(self):
+        import engine
+        image = Mock()
+        image.getextrema.return_value = ((10, 200), (10, 200), (10, 200))
+        with patch.object(engine.win32gui, 'IsWindow', return_value=True), \
+             patch.object(engine.win32gui, 'IsIconic', return_value=True), \
+             patch.object(engine.win32process, 'GetWindowThreadProcessId', return_value=(1, 10)), \
+             patch.object(engine, 'capture_graphics', return_value=image), \
+             patch.object(engine, 'restore_in_background') as restore:
+            self.assertIs(engine.capture_window(42, 10, restore_minimized=True), image)
+            restore.assert_called_once_with(42)
