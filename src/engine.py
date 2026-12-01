@@ -3,12 +3,14 @@ import asyncio
 import ctypes
 import io
 import os
+import threading
 
 import win32con
 import win32gui
 import win32process
 import win32ui
 from PIL import Image, ImageOps, ImageStat
+from windows_capture import WindowsCapture
 from winrt.windows.globalization import Language
 from winrt.windows.graphics.imaging import BitmapDecoder
 from winrt.windows.media.ocr import OcrEngine
@@ -32,11 +34,61 @@ def windows():
     return sorted(found, key=lambda row: row[2].casefold())
 
 
+def capture_graphics(hwnd, timeout=3.0):
+    """Capture the target HWND, even if it is covered by other windows.
+
+    A fresh session avoids returning a stale cached frame on unchanged windows.
+    We never fall back to a desktop screenshot, which could read another window.
+    """
+    event = threading.Event()
+    result = {}
+    capture = WindowsCapture(window_hwnd=hwnd, cursor_capture=False)
+
+    @capture.event
+    def on_frame_arrived(frame, control):
+        try:
+            result['image'] = Image.frombytes('RGBA', (frame.width, frame.height),
+                                               frame.frame_buffer.tobytes(), 'raw', 'BGRA').convert('RGB')
+        except Exception as exc:
+            result['error'] = exc
+        finally:
+            control.stop()
+            event.set()
+
+    @capture.event
+    def on_closed():
+        event.set()
+
+    control = capture.start_free_threaded()
+    try:
+        if not event.wait(timeout):
+            raise RuntimeError('دریافت تصویر پنجره به پایان مهلت رسید.')
+    finally:
+        control.stop()
+    if 'error' in result:
+        raise RuntimeError('خواندن فریم پنجره ناموفق بود.') from result['error']
+    if 'image' not in result:
+        raise RuntimeError('پنجره پیش از دریافت تصویر بسته شد.')
+    return result['image']
+
+
 def capture_window(hwnd, pid):
     if not win32gui.IsWindow(hwnd) or win32process.GetWindowThreadProcessId(hwnd)[1] != pid:
         raise RuntimeError('پنجره بسته شده است؛ دوباره آن را انتخاب کنید.')
     if win32gui.IsIconic(hwnd):
         raise RuntimeError('پنجره مینیمایز است؛ ابتدا آن را باز کنید.')
+    try:
+        image = capture_graphics(hwnd)
+        if max(channel[1] for channel in image.getextrema()) <= 3:
+            raise RuntimeError('تصویر پنجره سیاه است.')
+        return image
+    except Exception:
+        # Legacy fallback for systems where Windows Graphics Capture is unavailable.
+        # PrintWindow may return an incomplete frame for GPU-rendered windows.
+        return capture_print_window(hwnd)
+
+
+def capture_print_window(hwnd):
     left, top, right, bottom = win32gui.GetWindowRect(hwnd)
     width, height = right - left, bottom - top
     if width <= 0 or height <= 0 or width * height > 100_000_000:

@@ -21,6 +21,11 @@ class StatusTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(classify(text), state)
 
+    def test_spaced_transition_ocr(self):
+        for text, expected in [('Con necting...', State.CONNECTING), ('D i s c o n n e c t i n g', State.DISCONNECTING), ('CONNECT-ING', State.CONNECTING), ('connection', State.UNKNOWN)]:
+            with self.subTest(text=text):
+                self.assertEqual(classify(text), expected)
+
     def test_transition_wins_over_other_controls(self):
         self.assertEqual(classify('Connecting\nStop'), State.CONNECTING)
         self.assertEqual(classify('Disconnecting\nConnect'), State.DISCONNECTING)

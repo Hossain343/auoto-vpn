@@ -27,8 +27,14 @@ def check_vpn():
     if len(matches) > 1:
         return State.UNKNOWN, 'چند پنجرهٔ Hotspot Shield پیدا شد؛ فقط یکی را باز نگه دارید.'
     hwnd, pid, _ = matches[0]
-    text = recognize(capture_window(hwnd, pid))
-    state = classify(text)
+    image = capture_window(hwnd, pid)
+    # Isolate the central status area so small transition text is enlarged by OCR
+    # and labels elsewhere in the window cannot be mistaken for its status.
+    width, height = image.size
+    area = image.crop((int(width * .2), int(height * .12), int(width * .8), int(height * .8)))
+    state = classify(recognize(area))
+    if state == State.UNKNOWN:
+        state = classify(recognize(image))
     if state == State.UNKNOWN:
         return state, 'وضعیت از تصویر تشخیص داده نشد. پنجره را باز نگه دارید و دوباره بررسی کنید.'
     return state, 'آخرین بررسی: ' + time.strftime('%H:%M:%S')
