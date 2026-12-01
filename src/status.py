@@ -39,5 +39,10 @@ def classify(text):
 
 def target_windows(items):
     """Find Hotspot Shield's main window, not arbitrary windows mentioning it."""
-    pattern = re.compile(r'^hotspot\s+shield(?:\s+vpn)?(?:\s*[-–—|]\s*.*)?$', re.I)
-    return [item for item in items if pattern.fullmatch(item[2].strip())]
+    # The status monitor itself used to be called "Hotspot Shield | وضعیت اتصال".
+    # Never treat that title (or a browser/other window) as the VPN window.
+    # Prefer the exact title observed in the user's screenshots over generic titles.
+    exact = re.compile(r'^hotspot\s+shield\s+vpn\s*[-–—]\s*wifi\s+proxy$', re.I)
+    alternate = re.compile(r'^hotspot\s+shield(?:\s+vpn)?$', re.I)
+    primary = [item for item in items if exact.fullmatch(item[2].strip())]
+    return primary or [item for item in items if alternate.fullmatch(item[2].strip())]

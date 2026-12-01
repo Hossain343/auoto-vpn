@@ -37,7 +37,12 @@ class StatusTests(unittest.TestCase):
 
     def test_window_matching(self):
         items = [(1, 10, 'Hotspot Shield VPN - Wifi Proxy'), (2, 20, 'Hotspot Shield'), (3, 30, 'About Hotspot Shield - Browser'), (4, 40, 'My Hotspot Shield notes')]
-        self.assertEqual(target_windows(items), items[:2])
+        self.assertEqual(target_windows(items), items[:1])
+        self.assertEqual(target_windows(items[1:]), [items[1]])
+        others = [(5, 50, 'Hotspot Shield | وضعیت اتصال'), (6, 60, 'Hotspot Shield - VPN Status Monitor'), (7, 70, 'VPN Status Monitor | وضعیت اتصال')]
+        self.assertEqual(target_windows(others), [])
+        self.assertEqual(target_windows(items[:1] + others), items[:1])
+        self.assertEqual(target_windows([items[0], (8, 80, 'Hotspot Shield VPN - Wifi Proxy')]), [items[0], (8, 80, 'Hotspot Shield VPN - Wifi Proxy')])
         self.assertEqual(target_windows([]), [])
 
 

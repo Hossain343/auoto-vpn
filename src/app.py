@@ -20,14 +20,14 @@ COLORS = {
 }
 
 
-def check_vpn():
+def check_vpn(restore_minimized=False):
     matches = target_windows(windows())
     if not matches:
         return State.UNKNOWN, 'پنجرهٔ Hotspot Shield پیدا نشد؛ برنامه را باز کنید.'
     if len(matches) > 1:
         return State.UNKNOWN, 'چند پنجرهٔ Hotspot Shield پیدا شد؛ فقط یکی را باز نگه دارید.'
     hwnd, pid, _ = matches[0]
-    image = capture_window(hwnd, pid)
+    image = capture_window(hwnd, pid, restore_minimized=restore_minimized)
     # Isolate the central status area so small transition text is enlarged by OCR
     # and labels elsewhere in the window cannot be mistaken for its status.
     width, height = image.size
@@ -43,9 +43,9 @@ def check_vpn():
 class App:
     def __init__(self, root):
         self.root = root
-        root.title('Hotspot Shield | وضعیت اتصال')
-        root.geometry('570x360')
-        root.minsize(510, 320)
+        root.title('VPN Status Monitor | وضعیت اتصال')
+        root.geometry('630x470')
+        root.minsize(570, 420)
         root.configure(bg='#f2f5f9')
         self.results = queue.Queue()
         self.busy = False
@@ -53,6 +53,7 @@ class App:
         self.closed = False
         self.state_text = tk.StringVar(value='در حال بررسی…')
         self.detail = tk.StringVar(value='پنجرهٔ Hotspot Shield به‌صورت خودکار پیدا می‌شود.')
+        self.restore_minimized = tk.BooleanVar(value=False)
         self.build_ui()
         self.refresh()
         self.root.after(100, self.poll)
@@ -78,7 +79,9 @@ class App:
         self.state_label = tk.Label(card, textvariable=self.state_text, bg='white', fg=COLORS[State.UNKNOWN], font=('Segoe UI', 23, 'bold'))
         self.state_label.pack(pady=4)
         tk.Label(card, textvariable=self.detail, bg='white', fg='#64748b', font=('Segoe UI', 9), wraplength=470, justify='center').pack(padx=15, pady=(0, 10))
-        ttk.Button(frame, text='↻  بررسی دوباره', style='Accent.TButton', command=self.refresh).pack(pady=(16, 4))
+        ttk.Checkbutton(frame, text='اگر VPN مینیمایز شد، آن را در پس‌زمینه باز کن',
+                        variable=self.restore_minimized).pack(pady=(10, 0))
+        ttk.Button(frame, text='↻  بررسی دوباره', style='Accent.TButton', command=self.refresh).pack(pady=(8, 4))
         ttk.Label(frame, text='بررسی خودکار هر ۲ ثانیه · پردازش آفلاین', style='Sub.TLabel').pack()
 
     def refresh(self):
@@ -95,9 +98,10 @@ class App:
         self.state_text.set('در حال بررسی…')
         self.state_label.configure(fg=COLORS[State.UNKNOWN])
         self.detail.set('در حال خواندن پنجره…')
+        restore_minimized = self.restore_minimized.get()
         def worker():
             try:
-                result = check_vpn()
+                result = check_vpn(restore_minimized)
             except Exception as exc:
                 result = (State.UNKNOWN, f'خطا در بررسی: {exc}')
             self.results.put(result)
